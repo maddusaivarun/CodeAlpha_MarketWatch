@@ -71,6 +71,9 @@ window.onunhandledrejection=e=>el('error').textContent=e.reason.message
 <h1>Portfolio overview</h1><article><label>Twelve Data key<input id="key" type="password" autocomplete="off" placeholder="Enter your personal key"></label>
 <div class="row"><button id="refresh">Refresh quotes</button><button id="notify">Enable notifications</button><a href="https://twelvedata.com/" target="_blank" rel="noopener">Get a free key</a></div>
 <p>Holdings stay in this browser. The server forwards your key and ticker to Twelve Data for each quote. Checks run while this tab is active. Delays and quotas depend on your plan.</p></article><div class="row" id="totals"></div>
+<details><summary>Explain my portfolio</summary>
+<p>This sends only total value and profit or loss per currency to Atlas and Gemini. Totals use the latest available quotes, which can be delayed.</p>
+<button id="explain">Send totals for explanation</button><p id="summary" aria-live="polite"></p></details>
 <details open id="editor"><summary>Add or update a holding</summary>
 <form id="entry"><div class="row">
 <label>Ticker<input name="symbol" placeholder="INFY:NSE" required></label>
@@ -79,6 +82,22 @@ window.onunhandledrejection=e=>el('error').textContent=e.reason.message
 <div class="row"><button class="primary">Save holding</button><small>Use the stock’s trading currency. Saving the same ticker replaces its position and resets alerts.</small></div></form></details>
 <p role="alert" id="error"></p><h2>Holdings</h2><section id="list"></section><h2>Price alerts</h2><section id="alerts"></section></main>
 <script>
+let latestTotals={}
+el('explain').onclick=async()=>{
+    const snapshot=JSON.stringify(latestTotals)
+    if(!Object.keys(latestTotals).length){
+        el('summary').textContent='Add a holding and refresh its price first.'
+        return
+    }
+    el('explain').disabled=true
+    el('summary').textContent='Preparing your explanation…'
+    try{
+        const response=await fetch('/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:snapshot})
+        const text=await response.text()
+        if(snapshot===JSON.stringify(latestTotals))el('summary').textContent=response.ok?text:'Explanation unavailable. Try again later.'
+    }catch{el('summary').textContent='Connection interrupted. Try again.'}
+    finally{el('explain').disabled=false}
+}
 const form=el('entry')
 const money=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:4})
 async function load(){
@@ -111,6 +130,8 @@ async function load(){
         el('list').append(box)
     }
     if(!el('list').children.length)el('list').textContent='Add your first holding above.'
+    if(JSON.stringify(totals)!==JSON.stringify(latestTotals))el('summary').textContent=''
+    latestTotals=totals
     el('totals').replaceChildren()
     for(const [currency,sum] of Object.entries(totals)){
         const tile=node('article','')

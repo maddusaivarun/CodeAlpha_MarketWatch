@@ -73,5 +73,36 @@ async def quote(request):
 
 app.router.add_get("/quote", quote)
 
+async def explain(request):
+    """Forward only rounded, currency-level totals to the hosted Atlas service."""
+    import math
+    if request.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    totals = await request.json()
+    if not isinstance(totals, dict) or not 1 <= len(totals) <= 12:
+        raise web.HTTPBadRequest()
+    lines = []
+    for currency, group in totals.items():
+        if not re.fullmatch("[A-Z]{3}", currency) or not isinstance(group, dict):
+            raise web.HTTPBadRequest()
+        for field in ("value", "gain"):
+            value = group.get(field)
+            if type(value) not in (int, float) or abs(value) > 1e20 or not math.isfinite(value):
+                raise web.HTTPBadRequest()
+        lines.append(f"{currency} value {group['value']:.2f}, unrealised gain/loss {group['gain']:.2f}")
+    reserve()
+    question = ("In two short sentences explain these portfolio totals in plain English. "
+                "Keep currencies separate. Use only the supplied figures. No trading advice: " + " | ".join(lines))
+    async with ClientSession(timeout=ClientTimeout(total=90), trust_env=True) as session:
+        async with session.post("https://atlasai-varun-demo.onrender.com/ask",
+                                json={"items": [{"role": "user", "content": question}]},
+                                allow_redirects=False) as response:
+            if response.status != 200:
+                raise web.HTTPBadGateway(text="Explanation unavailable. Please retry later.")
+            return web.Response(text=await response.text(), headers={"Cache-Control": "no-store"})
+
+
+app.router.add_post("/explain", explain)
+
 if __name__ == "__main__":
     web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", "10000")), access_log=None)

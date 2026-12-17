@@ -75,3 +75,7 @@ Powering off a local PC stops its services. Never upload .env or data/ to GitHub
 ## Hosted credentials
 
 Set `TWELVE_DATA_KEY` in Render Environment and redeploy. Use a provider project with billing disabled and confirm that your plan permits the intended use. The server caps shared requests per process. Provider quotas still apply. Never commit credentials.
+
+## Portfolio explanations
+
+Choose **Explain my portfolio** to send the current totals per currency to Atlas AI and Gemini. The request excludes individual holdings and the market data key. The quote feed requires a separate Twelve Data key.
