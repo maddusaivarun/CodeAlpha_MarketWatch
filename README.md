@@ -1,17 +1,23 @@
-# MarketWatch | CodeAlpha Python internship
+# MarketWatch
 
-## Free public demo
+[Open the browser demo](https://marketwatch-varun-demo.onrender.com) · CodeAlpha Python internship · Task 2
 
-Run `pip install -r requirements.txt` and `python demo.py`, then visit http://localhost:10000. Render uses render.yaml from the repository root. The demo uses the assignment logic, needs no credentials and keeps each visitor’s session in their page until refresh. The private extension below uses separate provider accounts and may incur charges.
+Add **2 AAPL** shares and **3 TSLA** shares. At the sample prices of $180 and $250, the total is **$1,110**. Add the same stock again to increase its quantity, or remove the holding to recalculate the total.
 
+The public demo uses fixed prices in USD. Refreshing the page clears the session. The first visit after a period of inactivity may take a minute while Render starts the server.
 
-## Task 2 · Offline assignment
+## Run locally
 
-Run `python tracker.py` or double-click **Run_Offline.bat** on Windows with Python 3 installed. No keys or packages are needed for this version.
+With Python 3.12 installed, run these commands from the repository folder.
 
-Enter AAPL, 2, TSLA, 3 and done on separate lines. Two shares at $180 and three at $250 give a total of $1,110. Prices are fixed examples.
+```sh
+python -m pip install -r requirements.txt
+python demo.py
+```
 
-## Web application
+Open [localhost:10000](http://localhost:10000). For the terminal version, run `python tracker.py` or double-click `Run_Offline.bat` on Windows.
+
+## Optional private application
 
 The extension polls Twelve Data, groups holdings by currency and supports Telegram price alerts. Run Start.cmd on Windows and open http://127.0.0.1:8766/ in a browser on the same computer.
 The web version requires internet access and the provider credentials below. Its live integrations require account-level verification.
@@ -67,13 +73,3 @@ All sessions share one private account. Keep .env and data/ private. Back up the
 volume securely. Monitor uptime, disk and provider quotas. Test restart, recovery and
 live provider access before relying on it. Closing a browser leaves the server running.
 Powering off a local PC stops its services. Never upload .env or data/ to GitHub.
-
-## Railway setup
-
-Deploy this folder as one Docker service. Keep one replica and disable sleep.
-Mount persistent storage at /app/data with write permissions for UID 10001.
-Set APP_PASSWORD to a unique random password of 16 or more characters and add
-the provider settings from settings.example as Railway variables. Generate a public
-HTTPS domain, sign in as admin and check /health after deployment. The health
-endpoint requires the same password and only reports process and configuration
-status. Verify a real request and persistence after restarting the service.
