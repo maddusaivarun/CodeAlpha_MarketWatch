@@ -71,3 +71,7 @@ All sessions share one private account. Keep .env and data/ private. Back up the
 volume securely. Monitor uptime, disk and provider quotas. Test restart, recovery and
 live provider access before relying on it. Closing a browser leaves the server running.
 Powering off a local PC stops its services. Never upload .env or data/ to GitHub.
+
+## Hosted credentials
+
+Set `TWELVE_DATA_KEY` in Render Environment and redeploy. Use a provider project with billing disabled and confirm that your plan permits the intended use. The server caps shared requests per process. Provider quotas still apply. Never commit credentials.

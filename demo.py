@@ -1,10 +1,40 @@
 """Public application. User state stays in the browser."""
 import os
+import time
+import asyncio
+from collections import deque
+from aiohttp import ClientError
 from aiohttp import web, ClientSession, ClientTimeout
 
 
+PROVIDER_KEY = os.getenv("TWELVE_DATA_KEY", "").strip()
+requests = deque()
+daily = deque()
+
+
+def reserve():
+    now = time.monotonic()
+    for queue, window in ((requests, 60), (daily, 86400)):
+        while queue and queue[0] <= now - window:
+            queue.popleft()
+    if len(requests) >= 6 or len(daily) >= 760:
+        raise web.HTTPTooManyRequests(text="Shared quota reached. Please try again later.")
+    requests.append(now)
+    daily.append(now)
+
+
+@web.middleware
+async def errors(request, handler):
+    try:
+        return await handler(request)
+    except (ClientError, asyncio.TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+        raise web.HTTPBadGateway(text="Provider unavailable. Check access and quota.")
+
+
 async def home(request):
-    return web.FileResponse("demo.html", headers={
+    with open("demo.html", encoding="utf8") as page:
+        html = page.read().replace("const hosted=false", "const hosted=" + str(bool(PROVIDER_KEY)).lower())
+    return web.Response(text=html, content_type="text/html", headers={
         "Cache-Control": "no-cache",
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
@@ -12,7 +42,7 @@ async def home(request):
     })
 
 
-app = web.Application(client_max_size=4096)
+app = web.Application(client_max_size=120000, middlewares=[errors])
 app.router.add_get("/", home)
 
 import re
@@ -21,6 +51,9 @@ import re
 async def quote(request):
     symbol = request.query.get("symbol", "")
     key = request.headers.get("X-Quote-Key", "")
+    if not key and PROVIDER_KEY:
+        key = PROVIDER_KEY
+        reserve()
     if not re.fullmatch(r"[A-Z0-9&.-]{1,20}(:[A-Z0-9]{2,12})?", symbol) or not re.fullmatch(r"[a-zA-Z0-9_-]{3,128}", key):
         raise web.HTTPBadRequest(text="Check your ticker and Twelve Data key.")
     ticker, _, exchange = symbol.partition(":")
