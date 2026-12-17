@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#183635;font:16px/1.55 system-ui}main{max-width:1040px;margin:auto;padding:26px 5%}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #d3ddda;padding-bottom:18px}b{font-size:20px;letter-spacing:-.7px}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-1.8px;line-height:1.1;margin:36px 0 20px}button,input,textarea,select{font:inherit;border:1px solid #c7d4cf;border-radius:10px;padding:10px 14px;background:white;color:inherit;max-width:100%}button{cursor:pointer;font-weight:600}button:hover{border-color:#008264}button:disabled{opacity:.5}.primary{background:#07594d;color:white;border-color:#07594d}article,form,details{background:white;border:1px solid #dae1db;padding:20px;border-radius:16px;margin:15px 0}small,label,summary{font-size:14px;color:#506762}label{display:grid;gap:4px;flex:1;min-width:125px}textarea{width:100%;resize:vertical}summary{cursor:pointer}p{overflow-wrap:anywhere;white-space:pre-wrap}#error,.warn{color:#994016}a{color:#006354}select{max-width:210px}.user{background:#e1efe7;margin-left:12%}strong{display:block;font-size:24px}form .row{margin-top:12px}input{width:100%;min-width:0}input[type=checkbox]{width:auto}#totals article{flex:1;min-width:210px;background:#123f39;color:white}#totals small{color:#c0dbd0}#list article{margin:10px 0}#list .row{justify-content:space-between}#list span{min-width:110px}#messages:empty{display:none}#messages article{padding:14px 20px}#messages p{margin:6px 0}#messages a{word-break:break-all}#compose{position:sticky;bottom:10px;box-shadow:0 8px 22px #143f3512}
+</style>
+<script>
+const el=id=>document.getElementById(id)
+function node(tag,text,style=''){
+    const element=document.createElement(tag)
+    element.textContent=text
+    element.className=style
+    return element
+}
+async function api(path,body){
+    const result=await fetch(path,body?{method:'POST',headers:{'X-App':'local','Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'})
+    if(!result.ok)throw Error(await result.text())
+    return path==='/ask'?result:result.json()
+}
+window.onunhandledrejection=e=>el('error').textContent=e.reason.message
+</script>
+<title>MarketWatch Portfolio</title><main>
+<header><b>◈ MarketWatch</b><small id="status"></small></header>
+<h1>Portfolio overview</h1><div class="row" id="totals"></div>
+<details open id="editor"><summary>Add or update a holding</summary>
+<form id="entry"><div class="row">
+<label>Ticker<input name="symbol" placeholder="INFY:NSE" required></label>
+<label>Shares<input name="qty" required></label><label>Average cost<input name="cost" required></label>
+<label>Lower alert<input name="low" placeholder="Optional"></label><label>Upper alert<input name="high" placeholder="Optional"></label></div>
+<div class="row"><button class="primary">Save holding</button><small>Use the stock’s trading currency. Saving the same ticker replaces its position and resets alerts.</small></div></form></details>
+<p role="alert" id="error"></p><h2>Holdings</h2><section id="list"></section><h2>Price alerts</h2><section id="alerts"></section></main>
+<script>
+const form=el('entry')
+const money=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:4})
+async function load(){
+    const data=await api('/data')
+    el('status').textContent=(data.ready?'Quote checks every '+data.interval+'s':'Add TWELVE_DATA_KEY to .env and restart')+' · '+(data.telegram?'Telegram configured':'In-app alerts')
+    const totals={}
+    el('list').replaceChildren()
+    for(const [symbol,row] of Object.entries(data.holdings)){
+        const box=node('article','')
+        const line=node('div','','row')
+        line.append(node('b',symbol),node('span',row.qty+' shares × '+row.cost))
+        if(row.price){
+            const value=row.qty*row.price
+            const gain=value-row.qty*row.cost
+            const sum=totals[row.currency]??={value:0,gain:0}
+            sum.value+=value
+            sum.gain+=gain
+            line.append(node('span',row.currency+' '+money(+row.price)),node('span','Value '+money(value)),node('span','P/L '+money(gain)))
+        }
+        const edit=node('button','Edit'),remove=node('button','Remove')
+        edit.onclick=()=>{
+            el('editor').open=true
+            for(const input of form.querySelectorAll('input'))input.value=input.name==='symbol'?symbol:row[input.name]||''
+            form.elements.qty.focus()
+        }
+        remove.onclick=async()=>{if(confirm('Remove '+symbol+'?')){await api('/edit',{symbol,remove:true});await load()}}
+        line.append(edit,remove)
+        box.append(line,node('small','Lower '+(row.low||'—')+' · Upper '+(row.high||'—')+(row.stamp?' · Quote time '+new Date(row.stamp*1000).toLocaleString():'')))
+        if(row.error||Date.now()/1000-row.stamp>Math.max(300,data.interval*2))box.append(node('div',row.error||'Stale quote','warn'))
+        el('list').append(box)
+    }
+    if(!el('list').children.length)el('list').textContent='Add your first holding above.'
+    el('totals').replaceChildren()
+    for(const [currency,sum] of Object.entries(totals)){
+        const tile=node('article','')
+        tile.append(node('small','Last available value · '+currency),node('strong',money(sum.value)),node('div','Unrealised P/L '+money(sum.gain)))
+        el('totals').append(tile)
+    }
+    el('totals').append(node('small','Totals include cached quotes and exclude holdings awaiting their first price.'))
+    el('alerts').replaceChildren()
+    for(const item of data.alerts.slice(0,50)){
+        el('alerts').append(node('article',item.message+' · '+new Date(item.stamp*1000).toLocaleString()+' · '+item.status))
+    }
+    if(!data.alerts.length)el('alerts').textContent='No targets reached yet.'
+}
+form.onsubmit=async e=>{
+    e.preventDefault()
+    el('error').textContent=''
+    await api('/edit',Object.fromEntries(new FormData(form)))
+    form.reset()
+    await load()
+}
+load()
+setInterval(load,5000)
+</script></html>

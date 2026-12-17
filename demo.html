@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#183635;font:16px/1.55 system-ui}main{max-width:1040px;margin:auto;padding:26px 5%}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #d3ddda;padding-bottom:18px}b{font-size:20px;letter-spacing:-.7px}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-1.8px;line-height:1.1;margin:36px 0 20px}button,input,textarea,select{font:inherit;border:1px solid #c7d4cf;border-radius:10px;padding:10px 14px;background:white;color:inherit;max-width:100%}button{cursor:pointer;font-weight:600}button:hover{border-color:#008264}button:disabled{opacity:.5}.primary{background:#07594d;color:white;border-color:#07594d}article,form,details{background:white;border:1px solid #dae1db;padding:20px;border-radius:16px;margin:15px 0}small,label,summary{font-size:14px;color:#506762}label{display:grid;gap:4px;flex:1;min-width:125px}textarea{width:100%;resize:vertical}summary{cursor:pointer}p{overflow-wrap:anywhere;white-space:pre-wrap}#error,.warn{color:#994016}a{color:#006354}select{max-width:210px}.user{background:#e1efe7;margin-left:12%}strong{display:block;font-size:24px}form .row{margin-top:12px}input{width:100%;min-width:0}input[type=checkbox]{width:auto}#totals article{flex:1;min-width:210px;background:#123f39;color:white}#totals small{color:#c0dbd0}#list article{margin:10px 0}#list .row{justify-content:space-between}#list span{min-width:110px}#messages:empty{display:none}#messages article{padding:14px 20px}#messages p{margin:6px 0}#messages a{word-break:break-all}#compose{position:sticky;bottom:10px;box-shadow:0 8px 22px #143f3512}
+</style>
+<title>MarketWatch</title><main><header><b>MarketWatch</b><small>CodeAlpha · Python internship</small></header><h1>Portfolio calculator</h1><p>Fixed example prices in US dollars · AAPL $180 · TSLA $250 · MSFT $300</p>
+<form id="form"><div class="row"><label>Stock<select id="symbol"><option>AAPL</option><option>TSLA</option><option>MSFT</option></select></label>
+<label>Shares<input type="number" id="shares" value="1" min="1" max="1000000" required></label><button class="primary" id="send">Add shares</button></div></form>
+<div id="totals"><article><small>Total investment</small><strong id="total">$0</strong></article></div><section id="thread" aria-live="polite"></section><p role="alert" id="error"></p></main><script>const form=document.querySelector('#form')
+const thread=document.querySelector('#thread')
+const send=document.querySelector('#send')
+const errorBox=document.querySelector('#error')
+async function calculate(input){
+    errorBox.textContent=''
+    const response=await fetch('/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
+    if(!response.ok)throw Error(await response.text())
+    return response.json()
+}
+window.onunhandledrejection=e=>errorBox.textContent=e.reason.message
+let holdings={}
+const usd=value=>'$'+value.toLocaleString('en-US')
+async function update(next){
+    form.querySelectorAll('button').forEach(b=>b.disabled=true)
+    thread.querySelectorAll('button').forEach(b=>b.disabled=true)
+    try{
+        const data=await calculate(next)
+        holdings=next
+        document.querySelector('#total').textContent=usd(data.total)
+        thread.replaceChildren()
+        for(const row of data.rows){
+            const box=document.createElement('article')
+            box.className='row'
+            box.textContent=row.symbol+' · '+row.shares+' × '+usd(row.price)+' = '+usd(row.value)
+            const remove=document.createElement('button')
+            remove.textContent='Remove'
+            remove.onclick=()=>{
+                const copy={...holdings}
+                delete copy[row.symbol]
+                update(copy)
+            }
+            box.append(remove)
+            thread.append(box)
+        }
+    }finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+form.onsubmit=event=>{
+    event.preventDefault()
+    const ticker=document.querySelector('#symbol').value
+    const amount=Number(document.querySelector('#shares').value)
+    update({...holdings,[ticker]:(holdings[ticker]||0)+amount})
+}</script></html>
