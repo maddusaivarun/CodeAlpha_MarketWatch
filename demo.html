@@ -2,49 +2,141 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6f3;color:#183635;font:16px/1.55 system-ui}main{max-width:1040px;margin:auto;padding:26px 5%}header,.row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #d3ddda;padding-bottom:18px}b{font-size:20px;letter-spacing:-.7px}h1{font-size:clamp(30px,5vw,48px);letter-spacing:-1.8px;line-height:1.1;margin:36px 0 20px}button,input,textarea,select{font:inherit;border:1px solid #c7d4cf;border-radius:10px;padding:10px 14px;background:white;color:inherit;max-width:100%}button{cursor:pointer;font-weight:600}button:hover{border-color:#008264}button:disabled{opacity:.5}.primary{background:#07594d;color:white;border-color:#07594d}article,form,details{background:white;border:1px solid #dae1db;padding:20px;border-radius:16px;margin:15px 0}small,label,summary{font-size:14px;color:#506762}label{display:grid;gap:4px;flex:1;min-width:125px}textarea{width:100%;resize:vertical}summary{cursor:pointer}p{overflow-wrap:anywhere;white-space:pre-wrap}#error,.warn{color:#994016}a{color:#006354}select{max-width:210px}.user{background:#e1efe7;margin-left:12%}strong{display:block;font-size:24px}form .row{margin-top:12px}input{width:100%;min-width:0}input[type=checkbox]{width:auto}#totals article{flex:1;min-width:210px;background:#123f39;color:white}#totals small{color:#c0dbd0}#list article{margin:10px 0}#list .row{justify-content:space-between}#list span{min-width:110px}#messages:empty{display:none}#messages article{padding:14px 20px}#messages p{margin:6px 0}#messages a{word-break:break-all}#compose{position:sticky;bottom:10px;box-shadow:0 8px 22px #143f3512}
 </style>
-<title>MarketWatch</title><main><header><b>MarketWatch</b><small>CodeAlpha · Python internship</small></header><h1>Portfolio calculator</h1><p>Fixed example prices in US dollars · AAPL $180 · TSLA $250 · MSFT $300</p>
-<form id="form"><div class="row"><label>Stock<select id="symbol"><option>AAPL</option><option>TSLA</option><option>MSFT</option></select></label>
-<label>Shares<input type="number" id="shares" value="1" min="1" max="1000000" required></label><button class="primary" id="send">Add shares</button></div></form>
-<div id="totals"><article><small>Total investment</small><strong id="total">$0</strong></article></div><section id="thread" aria-live="polite"></section><p role="alert" id="error"></p></main><script>const form=document.querySelector('#form')
-const thread=document.querySelector('#thread')
-const send=document.querySelector('#send')
-const errorBox=document.querySelector('#error')
-async function calculate(input){
-    errorBox.textContent=''
-    const response=await fetch('/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(input)})
-    if(!response.ok)throw Error(await response.text())
-    return response.json()
+<script>
+const el=id=>document.getElementById(id)
+function node(tag,text,style=''){
+    const element=document.createElement(tag)
+    element.textContent=text
+    element.className=style
+    return element
 }
-window.onunhandledrejection=e=>errorBox.textContent=e.reason.message
-let holdings={}
-const usd=value=>'$'+value.toLocaleString('en-US')
-async function update(next){
-    form.querySelectorAll('button').forEach(b=>b.disabled=true)
-    thread.querySelectorAll('button').forEach(b=>b.disabled=true)
-    try{
-        const data=await calculate(next)
-        holdings=next
-        document.querySelector('#total').textContent=usd(data.total)
-        thread.replaceChildren()
-        for(const row of data.rows){
-            const box=document.createElement('article')
-            box.className='row'
-            box.textContent=row.symbol+' · '+row.shares+' × '+usd(row.price)+' = '+usd(row.value)
-            const remove=document.createElement('button')
-            remove.textContent='Remove'
-            remove.onclick=()=>{
-                const copy={...holdings}
-                delete copy[row.symbol]
-                update(copy)
-            }
-            box.append(remove)
-            thread.append(box)
+const state=JSON.parse(localStorage.getItem('portfolio-v1')||'{"holdings":{},"alerts":[]}')
+function persist(){localStorage.setItem('portfolio-v1',JSON.stringify(state))}
+async function api(path,body){
+    if(path==='/data')return {...state,interval:60,ready:!!el('key').value}
+    const symbol=body.symbol.trim().toUpperCase()
+    if(!/^[A-Z0-9&.-]{1,20}(:[A-Z0-9]{2,12})?$/.test(symbol))throw Error('Check the ticker.')
+    if(body.remove)delete state.holdings[symbol]
+    else{
+        const row={zone:'inside',error:'Awaiting quote'}
+        for(const field of ['qty','cost','low','high']){
+            if(!body[field]&&['low','high'].includes(field))continue
+            const number=Number(body[field])
+            if(!Number.isFinite(number)||number<=0||number>1e10)throw Error('Enter positive numbers for shares, cost and targets.')
+            row[field]=number
         }
-    }finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+        if(row.low>=row.high)throw Error('Lower target must be below upper target.')
+        state.holdings[symbol]=row
+    }
+    persist()
 }
-form.onsubmit=event=>{
-    event.preventDefault()
-    const ticker=document.querySelector('#symbol').value
-    const amount=Number(document.querySelector('#shares').value)
-    update({...holdings,[ticker]:(holdings[ticker]||0)+amount})
-}</script></html>
+let checking=false
+async function refresh(){
+    if(checking)return
+    const key=el('key').value.trim()
+    if(!key)throw Error('Enter your Twelve Data key.')
+    checking=true
+    el('error').textContent=''
+    el('refresh').textContent='Checking…'
+    try{
+        for(const [symbol,row] of Object.entries(state.holdings)){
+            try{
+                const response=await fetch('/quote?symbol='+encodeURIComponent(symbol),{headers:{'X-Quote-Key':key},signal:AbortSignal.timeout(25000)})
+                if(!response.ok)throw Error('Quote unavailable. Check key, ticker and quota.')
+                const {price,stamp,currency}=await response.json()
+                if(state.holdings[symbol]!==row)continue
+                if(!Number.isFinite(+price)||+price<=0||!Number.isFinite(+stamp)||+stamp<(row.stamp||0)||!/^[A-Z]{3}$/.test(currency))throw Error('Invalid quote')
+                Object.assign(row,{price:+price,stamp:+stamp,currency,error:''})
+                if(Math.abs(Date.now()/1000-stamp)>300){row.error='Older quote / market closed';continue}
+                const zone=price>=row.high?'upper':price<=row.low?'lower':'inside'
+                if(zone!=='inside'&&row.zone!==zone){
+                    const message=symbol+' reached '+zone+' target at '+currency+' '+price
+                    state.alerts.unshift({message,stamp,status:'in app'})
+                    state.alerts.length=Math.min(state.alerts.length,100)
+                    if(window.Notification&&Notification.permission==='granted'){
+                        try{new Notification(message)}catch{}
+                    }
+                }
+                row.zone=zone
+            }catch(err){row.error=err.message}
+        }
+        persist()
+    }finally{checking=false;el('refresh').textContent='Refresh quotes';await load()}
+}
+window.onunhandledrejection=e=>el('error').textContent=e.reason.message
+</script>
+<title>MarketWatch Portfolio</title><main>
+<header><b>◈ MarketWatch</b><small id="status"></small></header>
+<h1>Portfolio overview</h1><article><label>Twelve Data key<input id="key" type="password" autocomplete="off" placeholder="Enter your personal key"></label>
+<div class="row"><button id="refresh">Refresh quotes</button><button id="notify">Enable notifications</button><a href="https://twelvedata.com/" target="_blank" rel="noopener">Get a free key</a></div>
+<p>Holdings stay in this browser. The server forwards your key and ticker to Twelve Data for each quote. Checks run while this tab is active. Delays and quotas depend on your plan.</p></article><div class="row" id="totals"></div>
+<details open id="editor"><summary>Add or update a holding</summary>
+<form id="entry"><div class="row">
+<label>Ticker<input name="symbol" placeholder="INFY:NSE" required></label>
+<label>Shares<input name="qty" required></label><label>Average cost<input name="cost" required></label>
+<label>Lower alert<input name="low" placeholder="Optional"></label><label>Upper alert<input name="high" placeholder="Optional"></label></div>
+<div class="row"><button class="primary">Save holding</button><small>Use the stock’s trading currency. Saving the same ticker replaces its position and resets alerts.</small></div></form></details>
+<p role="alert" id="error"></p><h2>Holdings</h2><section id="list"></section><h2>Price alerts</h2><section id="alerts"></section></main>
+<script>
+const form=el('entry')
+const money=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:4})
+async function load(){
+    const data=await api('/data')
+    el('status').textContent=(data.ready?'Quote checks every '+data.interval+'s':'Enter a key for quotes')+' · '+(data.telegram?'Telegram configured':'In-app alerts')
+    const totals={}
+    el('list').replaceChildren()
+    for(const [symbol,row] of Object.entries(data.holdings)){
+        const box=node('article','')
+        const line=node('div','','row')
+        line.append(node('b',symbol),node('span',row.qty+' shares × '+row.cost))
+        if(row.price){
+            const value=row.qty*row.price
+            const gain=value-row.qty*row.cost
+            const sum=totals[row.currency]??={value:0,gain:0}
+            sum.value+=value
+            sum.gain+=gain
+            line.append(node('span',row.currency+' '+money(+row.price)),node('span','Value '+money(value)),node('span','P/L '+money(gain)))
+        }
+        const edit=node('button','Edit'),remove=node('button','Remove')
+        edit.onclick=()=>{
+            el('editor').open=true
+            for(const input of form.querySelectorAll('input'))input.value=input.name==='symbol'?symbol:row[input.name]||''
+            form.elements.qty.focus()
+        }
+        remove.onclick=async()=>{if(confirm('Remove '+symbol+'?')){await api('/edit',{symbol,remove:true});await load()}}
+        line.append(edit,remove)
+        box.append(line,node('small','Lower '+(row.low||'—')+' · Upper '+(row.high||'—')+(row.stamp?' · Quote time '+new Date(row.stamp*1000).toLocaleString():'')))
+        if(row.error||Date.now()/1000-row.stamp>Math.max(300,data.interval*2))box.append(node('div',row.error||'Stale quote','warn'))
+        el('list').append(box)
+    }
+    if(!el('list').children.length)el('list').textContent='Add your first holding above.'
+    el('totals').replaceChildren()
+    for(const [currency,sum] of Object.entries(totals)){
+        const tile=node('article','')
+        tile.append(node('small','Last available value · '+currency),node('strong',money(sum.value)),node('div','Unrealised P/L '+money(sum.gain)))
+        el('totals').append(tile)
+    }
+    el('totals').append(node('small','Totals include cached quotes and exclude holdings awaiting their first price.'))
+    el('alerts').replaceChildren()
+    for(const item of data.alerts.slice(0,50)){
+        el('alerts').append(node('article',item.message+' · '+new Date(item.stamp*1000).toLocaleString()+' · '+item.status))
+    }
+    if(!data.alerts.length)el('alerts').textContent='No targets reached yet.'
+}
+form.onsubmit=async e=>{
+    e.preventDefault()
+    el('error').textContent=''
+    await api('/edit',Object.fromEntries(new FormData(form)))
+    form.reset()
+    if(el("key").value)await refresh()
+    await load()
+}
+load()
+el('refresh').onclick=refresh
+el('key').onchange=()=>load()
+el('notify').onclick=async()=>{
+    if(!window.Notification)throw Error('Browser notifications unavailable on this device.')
+    el('notify').textContent=await Notification.requestPermission()
+}
+setInterval(()=>{if(!document.hidden&&el('key').value)refresh()},60000)
+</script></html>

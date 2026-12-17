@@ -1,10 +1,8 @@
 # MarketWatch
 
-[Open the browser demo](https://marketwatch-varun-demo.onrender.com) · CodeAlpha Python internship · Task 2
+[Open MarketWatch](https://marketwatch-varun-demo.onrender.com)
 
-Add **2 AAPL** shares and **3 TSLA** shares. At the sample prices of $180 and $250, the total is **$1,110**. Add the same stock again to increase its quantity, or remove the holding to recalculate the total.
-
-The public demo uses fixed prices in USD. Refreshing the page clears the session. The first visit after a period of inactivity may take a minute while Render starts the server.
+Enter your Twelve Data key, add holdings with average cost and set optional price targets. The server forwards the key and ticker to the provider. Prices refresh every minute while the tab is active. Quotes older than five minutes do not trigger alerts. Holdings and alerts stay in browser storage. Keep the tab open for monitoring.
 
 ## Run locally
 
