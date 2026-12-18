@@ -2,7 +2,7 @@
 
 [Open MarketWatch](https://marketwatch-varun-demo.onrender.com)
 
-Enter your Twelve Data key, add holdings with average cost and set optional price targets. The server forwards the key and ticker to the provider. Prices refresh every minute while the tab is active. Quotes older than five minutes do not trigger alerts. Holdings and alerts stay in browser storage. Keep the tab open for monitoring.
+The hosted app uses a shared Twelve Data key. Add holdings with average cost and set optional price targets. A personal key overrides the shared quota. The server forwards the ticker and selected credential to Twelve Data. Prices refresh every minute while the tab is active. Quotes older than five minutes do not trigger alerts. Holdings and alerts stay in browser storage. Keep the tab open for monitoring.
 
 ## Run locally
 
