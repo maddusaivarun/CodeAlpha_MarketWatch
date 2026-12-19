@@ -93,6 +93,15 @@ window.onunhandledrejection=e=>el('error').textContent=e.reason.message
 <p role="alert" id="error"></p><h2>Holdings</h2><section id="list"></section><h2>Price alerts</h2><section id="alerts"></section></main>
 <script>
 let latestTotals={}
+function localExplanation(totals){
+    const lines=Object.entries(totals).map(([currency,{value,gain}])=>{
+        const cost=value-gain
+        const change=gain>0?'above':gain<0?'below':'equal to'
+        const difference=gain===0?'':money(Math.abs(gain))+' '
+        return currency+' holdings are worth '+money(value)+', '+difference+change+' their cost of '+money(cost)+'.'
+    })
+    return 'Local calculation using last available quotes. '+lines.join(' ')
+}
 el('explain').onclick=async()=>{
     const snapshot=JSON.stringify(latestTotals)
     if(!Object.keys(latestTotals).length){
@@ -102,10 +111,10 @@ el('explain').onclick=async()=>{
     el('explain').disabled=true
     el('summary').textContent='Preparing your explanation…'
     try{
-        const response=await fetch('/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:snapshot})
+        const response=await fetch('/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:snapshot,signal:AbortSignal.timeout(45000)})
         const text=await response.text()
-        if(snapshot===JSON.stringify(latestTotals))el('summary').textContent=response.ok?text:'Explanation unavailable. Try again later.'
-    }catch{el('summary').textContent='Connection interrupted. Try again.'}
+        if(snapshot===JSON.stringify(latestTotals))el('summary').textContent=response.ok&&text.trim()?text:localExplanation(latestTotals)
+    }catch{if(snapshot===JSON.stringify(latestTotals))el('summary').textContent=localExplanation(latestTotals)}
     finally{el('explain').disabled=false}
 }
 const form=el('entry')
