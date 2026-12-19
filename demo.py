@@ -1,5 +1,7 @@
 """Public application. User state stays in the browser."""
 import os
+import re
+import math
 import time
 import asyncio
 from collections import deque
@@ -45,17 +47,29 @@ async def home(request):
 app = web.Application(client_max_size=120000, middlewares=[errors])
 app.router.add_get("/", home)
 
-import re
+cache = {}
+locks = [asyncio.Lock() for _ in range(32)]
 
 
 async def quote(request):
     symbol = request.query.get("symbol", "")
     key = request.headers.get("X-Quote-Key", "")
-    if not key and PROVIDER_KEY:
-        key = PROVIDER_KEY
-        reserve()
+    shared = not key
+    key = key or PROVIDER_KEY
     if not re.fullmatch(r"[A-Z0-9&.-]{1,20}(:[A-Z0-9]{2,12})?", symbol) or not re.fullmatch(r"[a-zA-Z0-9_-]{3,128}", key):
         raise web.HTTPBadRequest(text="Check your ticker and Twelve Data key.")
+    if not shared:
+        return await fetch_quote(symbol, key)
+    async with locks[hash(symbol) % len(locks)]:
+        now = time.monotonic()
+        cached = cache.get(symbol)
+        if cached and now < cached[0]:
+            return web.json_response(cached[1], headers={"Cache-Control": "no-store"})
+        reserve()
+        return await fetch_quote(symbol, key, shared=True)
+
+
+async def fetch_quote(symbol, key, shared=False):
     ticker, _, exchange = symbol.partition(":")
     params = {"symbol": ticker, "interval": "1min"}
     if exchange:
@@ -64,18 +78,29 @@ async def quote(request):
         async with session.get("https://api.twelvedata.com/quote", params=params,
                                headers={"Authorization": "apikey " + key}, allow_redirects=False) as response:
             data = await response.json()
+            if response.status == 429 or str(data.get("code")) == "429":
+                raise web.HTTPTooManyRequests(text="Quote limit reached. Try again later.")
+            if str(data.get("code")) in ("400", "404"):
+                raise web.HTTPBadRequest(text="Check the symbol and exchange.")
     if data.get("symbol") != ticker or (exchange and data.get("exchange") != exchange):
         raise web.HTTPBadGateway(text="Check ticker, exchange access and provider quota.")
-    return web.json_response(dict(price=data["close"], currency=data["currency"],
-                                  stamp=data.get("last_quote_at") or data["timestamp"]),
-                             headers={"Cache-Control": "no-store"})
+    price = float(data["close"])
+    stamp = int(data.get("last_quote_at") or data["timestamp"])
+    if not math.isfinite(price) or price <= 0 or stamp <= 0 or not re.fullmatch("[A-Z]{3}", data["currency"]):
+        raise web.HTTPBadGateway(text="Incomplete quote.")
+    result = dict(price=data["close"], currency=data["currency"], stamp=stamp)
+    if shared:
+        lifetime = 300 if data.get("is_market_open") is False else 45
+        cache[symbol] = (time.monotonic() + lifetime, result)
+        if len(cache) > 512:
+            del cache[next(iter(cache))]
+    return web.json_response(result, headers={"Cache-Control": "no-store"})
 
 
 app.router.add_get("/quote", quote)
 
 async def explain(request):
     """Forward only rounded, currency-level totals to the hosted Atlas service."""
-    import math
     if request.content_type != "application/json":
         raise web.HTTPUnsupportedMediaType()
     totals = await request.json()
@@ -90,7 +115,6 @@ async def explain(request):
             if type(value) not in (int, float) or abs(value) > 1e20 or not math.isfinite(value):
                 raise web.HTTPBadRequest()
         lines.append(f"{currency} value {group['value']:.2f}, unrealised gain/loss {group['gain']:.2f}")
-    reserve()
     question = ("In two short sentences explain these portfolio totals in plain English. "
                 "Keep currencies separate. Use only the supplied figures. No trading advice: " + " | ".join(lines))
     async with ClientSession(timeout=ClientTimeout(total=90), trust_env=True) as session:
@@ -106,3 +130,4 @@ app.router.add_post("/explain", explain)
 
 if __name__ == "__main__":
     web.run_app(app, host="0.0.0.0", port=int(os.getenv("PORT", "10000")), access_log=None)
+
