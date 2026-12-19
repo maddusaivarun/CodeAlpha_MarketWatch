@@ -31,19 +31,28 @@ async function api(path,body){
     }
     persist()
 }
-let checking=false
+let checking=false, offset=0, pending=false
 async function refresh(){
-    if(checking)return
+    if(checking){pending=true;return}
     const key=el('key').value.trim()
     if(!key&&!hosted)throw Error('Enter your Twelve Data key.')
     checking=true
     el('error').textContent=''
     el('refresh').textContent='Checking…'
     try{
-        for(const [symbol,row] of Object.entries(state.holdings)){
+        const holdings=Object.entries(state.holdings)
+        offset=offset%Math.max(1,holdings.length)
+        const queue=holdings.slice(offset).concat(holdings.slice(0,offset))
+        for(const [symbol,row] of queue){
+            if(state.holdings[symbol]!==row)continue
             try{
                 const response=await fetch('/quote?symbol='+encodeURIComponent(symbol),{headers:{'X-Quote-Key':key},signal:AbortSignal.timeout(25000)})
-                if(!response.ok)throw Error('Quote unavailable. Check key, ticker and quota.')
+                if(response.status===429){
+                    offset=holdings.findIndex(([name])=>name===symbol)
+                    el('error').textContent='Quote limit reached. Checks resume with '+symbol+' on the next refresh.'
+                    break
+                }
+                if(!response.ok)throw Error(response.status===400?'Check ticker, key and exchange.':'Quote unavailable. Check provider access or try again later.')
                 const {price,stamp,currency}=await response.json()
                 if(state.holdings[symbol]!==row)continue
                 if(!Number.isFinite(+price)||+price<=0||!Number.isFinite(+stamp)||+stamp<(row.stamp||0)||!/^[A-Z]{3}$/.test(currency))throw Error('Invalid quote')
@@ -55,14 +64,15 @@ async function refresh(){
                     state.alerts.unshift({message,stamp,status:'in app'})
                     state.alerts.length=Math.min(state.alerts.length,100)
                     if(window.Notification&&Notification.permission==='granted'){
-                        try{new Notification(message)}catch{}
+                        try{new Notification(message);state.alerts[0].status='in app · browser notification requested'}
+                        catch{state.alerts[0].status='in app · desktop notification unavailable'}
                     }
                 }
                 row.zone=zone
             }catch(err){row.error=err.message}
         }
         persist()
-    }finally{checking=false;el('refresh').textContent='Refresh quotes';await load()}
+    }finally{checking=false;el('refresh').textContent='Refresh quotes';await load();if(pending){pending=false;refresh()}}
 }
 window.onunhandledrejection=e=>el('error').textContent=e.reason.message
 </script>
@@ -102,7 +112,7 @@ const form=el('entry')
 const money=n=>n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:4})
 async function load(){
     const data=await api('/data')
-    el('status').textContent=(data.ready?'Quote checks every '+data.interval+'s':'Enter a key for quotes')+' · '+(data.telegram?'Telegram configured':'In-app alerts')
+    el('status').textContent=(data.ready?'Quote checks while visible every '+data.interval+'s':'Enter a key for quotes')+' · '+(data.telegram?'Telegram configured':'In-app alerts')
     const totals={}
     el('list').replaceChildren()
     for(const [symbol,row] of Object.entries(data.holdings)){
@@ -161,5 +171,7 @@ el('notify').onclick=async()=>{
     if(!window.Notification)throw Error('Browser notifications unavailable on this device.')
     el('notify').textContent=await Notification.requestPermission()
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(hosted||el('key').value))refresh()})
 setInterval(()=>{if(!document.hidden&&(hosted||el('key').value))refresh()},60000)
 </script></html>
+
